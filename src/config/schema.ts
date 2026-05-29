@@ -37,6 +37,7 @@ export type WorkflowConfig = {
     requireManualForMigrations: boolean;
     requireManualForAuth: boolean;
     requireManualForBilling: boolean;
+    allowCriticalAgentOverride: boolean;
   };
 };
 
@@ -50,5 +51,6 @@ export function toWorkflowRules(config: WorkflowConfig): WorkflowRules {
     createPr: config.execution.createPr,
     validationCommands: config.validation.commands,
     requireCriticalOverride: config.safety.requireCriticalOverride,
+    allowCriticalAgentOverride: config.safety.allowCriticalAgentOverride,
   };
 }

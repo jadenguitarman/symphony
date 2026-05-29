@@ -1,4 +1,5 @@
 import type { AgentBackend, NormalizedTask, ProjectContext, QualificationResult, RepoSnapshotSummary, WorkflowRules } from "../tasks/taskTypes.js";
+import type { ResearchContext } from "../repo/ResearchContextBuilder.js";
 
 export type ContextPackInput = {
   task: NormalizedTask;
@@ -8,6 +9,7 @@ export type ContextPackInput = {
   repoSnapshot: RepoSnapshotSummary;
   dependencies: NormalizedTask[];
   humanNotes: string;
+  researchContext?: ResearchContext;
 };
 
 export type ContextPack = {
@@ -18,6 +20,7 @@ export type ContextPack = {
   expectedFiles: string[];
   forbiddenFiles: string[];
   validationCommands: string[];
+  acceptanceCriteria: string[];
 };
 
 export function buildContextPack(input: ContextPackInput): ContextPack {
@@ -42,6 +45,8 @@ ${acceptanceCriteria.map((item) => `- ${item}`).join("\n") || "- Clarify accepta
 # Relevant Context
 
 ${input.qualification.relevantContextForNotion}
+
+${renderResearch(input.researchContext)}
 
 # Dependencies
 
@@ -82,5 +87,22 @@ ${input.workflowRules.validationCommands.map((command) => `- ${command}`).join("
     expectedFiles: input.qualification.likelyFiles,
     forbiddenFiles: input.qualification.forbiddenFiles,
     validationCommands: input.workflowRules.validationCommands,
+    acceptanceCriteria,
   };
+}
+
+function renderResearch(research?: ResearchContext): string {
+  if (!research) return "";
+  const snippets = research.relevantSnippets.map((item) => `## ${item.file}\n\n\`\`\`\n${item.snippet}\n\`\`\``).join("\n\n");
+  const probes = research.validationProbe.map((item) => `- ${item.command}: ${item.status}`).join("\n");
+  return `# Repository Research
+
+Validation commands:
+${research.validationCommands.map((command) => `- ${command}`).join("\n") || "- None detected"}
+
+Validation probe:
+${probes || "- Not run"}
+
+Relevant snippets:
+${snippets || "_None found._"}`;
 }

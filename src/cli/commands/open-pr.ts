@@ -4,10 +4,11 @@ import { GitHubAdapter } from "../../git/GitHubAdapter.js";
 import { GitService } from "../../git/GitService.js";
 import { buildPullRequestBody, buildPullRequestTitle } from "../../git/PullRequestBuilder.js";
 import { NotionHttpTaskSource } from "../../notion/NotionHttpTaskSource.js";
-import { FileStateStore } from "../../state/FileStateStore.js";
+import { StateStore } from "../../state/StateStore.js";
 import type { AgentBackend, QualificationResult } from "../../tasks/taskTypes.js";
 import { ValidationRunner } from "../../validation/ValidationRunner.js";
 import { readOption } from "../args.js";
+import { resolveValidationCommands } from "../../validation/validationCommands.js";
 
 export async function openPrCommand(args: string[]): Promise<void> {
   const runId = readOption(args, "run");
@@ -15,14 +16,16 @@ export async function openPrCommand(args: string[]): Promise<void> {
 
   const rootPath = cwd();
   const config = await loadWorkflowConfig(rootPath);
-  const state = new FileStateStore(rootPath);
+  const state = new StateStore(rootPath);
+  await state.init();
   const run = await state.getRun(runId);
   if (!run) throw new Error(`Run not found: ${runId}`);
   if (!run.workspacePath || !run.branchName) throw new Error(`Run is missing workspace or branch info: ${runId}`);
   if (!run.qualificationSnapshotJson) throw new Error(`Run is missing qualification snapshot: ${runId}`);
 
   const qualification = JSON.parse(run.qualificationSnapshotJson) as QualificationResult;
-  const validation = await new ValidationRunner(run.workspacePath).run(config.validation.commands, qualification.forbiddenFiles);
+  const validationCommands = await resolveValidationCommands(run.workspacePath, config.validation.commands);
+  const validation = await new ValidationRunner(run.workspacePath).run(validationCommands, qualification.forbiddenFiles);
   if (!validation.passed) throw new Error("Validation failed; refusing to open PR.");
 
   const source = process.env.NOTION_TOKEN

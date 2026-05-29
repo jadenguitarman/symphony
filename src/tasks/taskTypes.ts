@@ -129,6 +129,7 @@ export type WorkflowRules = {
   createPr: boolean;
   validationCommands: string[];
   requireCriticalOverride: boolean;
+  allowCriticalAgentOverride: boolean;
 };
 
 export type QualificationInput = {
@@ -137,4 +138,5 @@ export type QualificationInput = {
   projectContext: ProjectContext;
   repoSnapshot: RepoSnapshotSummary;
   workflowRules: WorkflowRules;
+  researchContext?: unknown;
 };

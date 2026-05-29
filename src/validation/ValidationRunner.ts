@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { DiffInspector } from "./DiffInspector.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -15,9 +16,12 @@ export class ValidationRunner {
   constructor(private readonly workspacePath: string) {}
 
   async run(commands: string[], forbiddenFiles: string[]): Promise<ValidationResult> {
-    const changedFiles = await this.changedFiles();
+    const inspection = await new DiffInspector(this.workspacePath).inspect();
+    const changedFiles = inspection.changedFiles;
     const forbiddenChanges = changedFiles.filter((file) => forbiddenFiles.some((forbidden) => file.startsWith(forbidden) || file === forbidden));
     const checks = [];
+    if (!inspection.hasChanges) checks.push({ name: "git diff review", status: "failed" as const, output: "No changes detected." });
+    else checks.push({ name: "git diff review", status: "passed" as const, output: `${changedFiles.length} changed file(s).` });
 
     for (const command of commands) {
       try {
@@ -41,14 +45,5 @@ export class ValidationRunner {
       forbiddenChanges,
       summary: passed ? "Validation passed." : "Validation failed.",
     };
-  }
-
-  private async changedFiles(): Promise<string[]> {
-    try {
-      const { stdout } = await execFileAsync("git", ["diff", "--name-only", "HEAD"], { cwd: this.workspacePath });
-      return stdout.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-    } catch {
-      return [];
-    }
   }
 }

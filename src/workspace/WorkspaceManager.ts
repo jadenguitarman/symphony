@@ -26,6 +26,7 @@ export class WorkspaceManager {
 
     const branchName = buildTaskBranchName(taskId, title);
     const workspacePath = join(this.worktreesPath, branchName.replaceAll("/", "-"));
+    await this.assertBranchAvailable(branchName);
     await mkdir(this.worktreesPath, { recursive: true });
     await execFileAsync("git", ["worktree", "add", "-b", branchName, workspacePath, baseBranch], { cwd: this.repoPath });
     return { branchName, workspacePath };
@@ -39,5 +40,14 @@ export class WorkspaceManager {
   private async assertClean(): Promise<void> {
     const { stdout } = await execFileAsync("git", ["status", "--porcelain"], { cwd: this.repoPath });
     if (stdout.trim()) throw new Error("Repository has uncommitted changes; refusing to prepare an agent workspace.");
+  }
+
+  private async assertBranchAvailable(branchName: string): Promise<void> {
+    try {
+      await execFileAsync("git", ["rev-parse", "--verify", branchName], { cwd: this.repoPath });
+      throw new Error(`Branch already exists: ${branchName}`);
+    } catch (error) {
+      if (error instanceof Error && error.message.includes("Branch already exists")) throw error;
+    }
   }
 }

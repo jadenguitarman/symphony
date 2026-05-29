@@ -15,6 +15,8 @@ export class GitService {
   async commitAll(message: string): Promise<void> {
     const branch = await this.currentBranch();
     if (isProtectedBranch(branch, this.protectedBranches)) throw new Error(`Refusing to commit on protected branch: ${branch}`);
+    const { stdout } = await execFileAsync("git", ["status", "--porcelain"], { cwd: this.workspacePath });
+    if (!stdout.trim()) throw new Error("No changes to commit.");
     await execFileAsync("git", ["add", "-A"], { cwd: this.workspacePath });
     await execFileAsync("git", ["commit", "-m", message], { cwd: this.workspacePath });
   }

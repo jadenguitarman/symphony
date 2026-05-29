@@ -4,7 +4,9 @@ import { join } from "node:path";
 import { spawn } from "node:child_process";
 
 export class CodexCodingAgentAdapter implements CodingAgentAdapter {
-  private readonly runs = new Map<string, { logsPath: string; lastMessagePath: string; contextMarkdown: string }>();
+  private readonly runs = new Map<string, { logsPath: string; lastMessagePath: string; contextMarkdown: string; timeoutMs: number }>();
+
+  constructor(private readonly options: { timeoutMs?: number } = {}) {}
 
   async prepare(input: AgentPrepareInput): Promise<AgentPreparedRun> {
     const runId = `codex-${input.taskId}-${Date.now()}`;
@@ -12,7 +14,7 @@ export class CodexCodingAgentAdapter implements CodingAgentAdapter {
     await mkdir(dir, { recursive: true });
     const logsPath = join(dir, "codex.log");
     const lastMessagePath = join(dir, "last-message.md");
-    this.runs.set(runId, { logsPath, lastMessagePath, contextMarkdown: input.contextMarkdown });
+    this.runs.set(runId, { logsPath, lastMessagePath, contextMarkdown: input.contextMarkdown, timeoutMs: this.options.timeoutMs ?? 30 * 60 * 1000 });
     return { runId, workspacePath: input.workspacePath };
   }
 
@@ -23,15 +25,22 @@ export class CodexCodingAgentAdapter implements CodingAgentAdapter {
     const exitCode = await new Promise<number>((resolve, reject) => {
       const child = spawn(
         "codex",
-        ["exec", "--cd", input.workspacePath, "--sandbox", "workspace-write", "--ask-for-approval", "never", "--output-last-message", prepared.lastMessagePath, "-"],
+        ["exec", "--json", "--cd", input.workspacePath, "--sandbox", "workspace-write", "--ask-for-approval", "never", "--output-last-message", prepared.lastMessagePath, "-"],
         { cwd: input.workspacePath, stdio: ["pipe", "pipe", "pipe"] },
       );
+      const timer = setTimeout(() => {
+        logs.push(`Codex timed out after ${prepared.timeoutMs}ms.`);
+        child.kill("SIGTERM");
+      }, prepared.timeoutMs);
       child.stdin.write(prepared.contextMarkdown);
       child.stdin.end();
       child.stdout.on("data", (chunk: Buffer) => logs.push(chunk.toString()));
       child.stderr.on("data", (chunk: Buffer) => logs.push(chunk.toString()));
       child.on("error", reject);
-      child.on("close", (code) => resolve(code ?? 1));
+      child.on("close", (code) => {
+        clearTimeout(timer);
+        resolve(code ?? 1);
+      });
     });
     const logText = logs.join("");
     await writeFile(prepared.logsPath, logText, "utf8");

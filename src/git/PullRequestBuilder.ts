@@ -1,5 +1,6 @@
 import type { AgentBackend, QualificationResult } from "../tasks/taskTypes.js";
 import type { ValidationResult } from "../validation/ValidationRunner.js";
+import type { AcceptanceCheck } from "../validation/AcceptanceCriteriaChecker.js";
 
 export type PullRequestBodyInput = {
   taskId: string;
@@ -9,6 +10,7 @@ export type PullRequestBodyInput = {
   qualification: QualificationResult;
   agentSummary: string;
   validation: ValidationResult;
+  acceptance?: AcceptanceCheck;
 };
 
 export function buildPullRequestTitle(taskId: string, taskTitle: string): string {
@@ -43,10 +45,17 @@ ${input.validation.checks.map((check) => `- ${check.name}: ${check.status}`).joi
 
 ## Acceptance Criteria
 
-${input.qualification.proposedAcceptanceCriteria.map((item) => `- [ ] ${item}`).join("\n") || "- [ ] Human review required"}
+${renderAcceptance(input)}
 
 ## Human Review Notes
 
 ${input.qualification.humanReviewRequired ? "Human review required by qualification policy." : "No extra review requirement identified by qualification."}
 `;
+}
+
+function renderAcceptance(input: PullRequestBodyInput): string {
+  if (input.acceptance?.criteria.length) {
+    return input.acceptance.criteria.map((item) => `- [${item.status === "met" ? "x" : " "}] ${item.text} (${item.status}) - ${item.evidence}`).join("\n");
+  }
+  return input.qualification.proposedAcceptanceCriteria.map((item) => `- [ ] ${item}`).join("\n") || "- [ ] Human review required";
 }

@@ -4,6 +4,8 @@ import { cwd } from "node:process";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { loadWorkflowConfig } from "../../config/loadConfig.js";
+import { listLocalLlmModels } from "../../config/localLlmModels.js";
+import { NotionHttpTaskSource } from "../../notion/NotionHttpTaskSource.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -16,11 +18,20 @@ export async function doctorCommand(_args: string[]): Promise<void> {
   try {
     const config = await loadWorkflowConfig(rootPath);
     checks.push(["Notion data source id", Boolean(config.notion.dataSourceId), "Set notion.data_source_id or NOTION_DATA_SOURCE_ID."]);
+    if (process.env.NOTION_TOKEN && config.notion.dataSourceId) {
+      const schema = await new NotionHttpTaskSource({ token: process.env.NOTION_TOKEN, dataSourceId: config.notion.dataSourceId }).validateTaskDatabase();
+      checks.push(["Notion schema", schema.ok, `Run symphony preset-notion. Missing: ${schema.missing.join(", ")}`]);
+    }
     checks.push(["Project id", Boolean(config.projectId), "Set project_id."]);
     checks.push(["Git repository", await commandSucceeds("git", ["rev-parse", "--is-inside-work-tree"], rootPath), "Initialize this project as a git repository before preparing agent workspaces."]);
+    checks.push(["Git remote", await commandSucceeds("git", ["remote", "get-url", "origin"], rootPath), "Add a GitHub origin remote before PR creation."]);
+    checks.push(["Base branch", await commandSucceeds("git", ["rev-parse", "--verify", config.defaultBaseBranch], rootPath), `Create or fetch base branch ${config.defaultBaseBranch}.`]);
     checks.push(["GitHub CLI", await commandSucceeds("gh", ["--version"], rootPath), "Install/authenticate gh before PR creation."]);
+    checks.push(["GitHub auth", await commandSucceeds("gh", ["auth", "status"], rootPath), "Authenticate gh before PR creation."]);
     checks.push(["Codex CLI", await commandSucceeds("codex", ["--version"], rootPath), "Install Codex CLI before using the Codex coding adapter."]);
-    checks.push(["Local LLM endpoint", await endpointResponds(config.qualification.endpoint), `Start local LLM endpoint: ${config.qualification.endpoint}`]);
+    const models = await localModels(config.qualification.endpoint);
+    checks.push(["Local LLM endpoint", models.ok, `Start local LLM endpoint: ${config.qualification.endpoint}`]);
+    if (models.ok) console.log(`Using ${models.models[0]} model`);
   } catch (error) {
     checks.push(["Workflow config parse", false, error instanceof Error ? error.message : String(error)]);
   }
@@ -49,13 +60,11 @@ async function commandSucceeds(command: string, args: string[], cwdPath: string)
   }
 }
 
-async function endpointResponds(endpoint: string): Promise<boolean> {
+async function localModels(endpoint: string): Promise<{ ok: boolean; models: string[] }> {
   try {
-    const url = new URL(endpoint);
-    const root = `${url.protocol}//${url.host}`;
-    const res = await fetch(root, { signal: AbortSignal.timeout(3000) });
-    return res.status < 500;
+    const models = await listLocalLlmModels(endpoint);
+    return { ok: models.length > 0, models };
   } catch {
-    return false;
+    return { ok: false, models: [] };
   }
 }

@@ -32,6 +32,9 @@ export function evaluateSafety(task: NormalizedTask, qualification: Qualificatio
   if (qualification?.risk === "Critical" && rules.requireCriticalOverride && !readCheckbox(task.properties["Critical Agent Override"])) {
     reasons.push("Critical task requires Critical Agent Override.");
   }
+  if (qualification?.risk === "Critical" && !rules.allowCriticalAgentOverride) {
+    reasons.push("Workflow config does not allow critical task execution.");
+  }
 
   return { allowed: reasons.length === 0, reasons };
 }

@@ -38,3 +38,4 @@ safety:
   require_manual_for_migrations: true
   require_manual_for_auth: true
   require_manual_for_billing: true
+  allow_critical_agent_override: true

@@ -47,5 +47,8 @@ ${JSON.stringify(input.repoSnapshot, null, 2)}
 
 Workflow rules:
 ${JSON.stringify(input.workflowRules, null, 2)}
+
+Read-only research context:
+${JSON.stringify(input.researchContext ?? {}, null, 2)}
 `;
 }

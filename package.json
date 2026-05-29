@@ -1,17 +1,22 @@
 {
-  "name": "agent-orchestrator",
+  "name": "symphony",
   "version": "0.1.0",
   "private": true,
   "type": "module",
   "bin": {
-    "agent-orchestrator": "dist/cli/index.js"
+    "symphony": "dist/cli/index.js"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "postbuild": "chmod +x dist/cli/index.js",
+    "test": "npm run build && node --test dist/**/*.test.js",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",
     "typescript": "^5.0.0"
+  },
+  "dependencies": {
+    "yaml": "^2.9.0"
   }
 }

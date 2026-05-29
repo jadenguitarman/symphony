@@ -51,6 +51,14 @@ export class NotionHttpTaskSource implements NotionTaskSource {
     };
   }
 
+  async validateTaskDatabase(): Promise<{ ok: boolean; missing: string[] }> {
+    const dataSource = await this.request<{ properties?: Record<string, unknown> }>(`/data_sources/${this.config.dataSourceId}`);
+    const existing = dataSource.properties ?? {};
+    const required = buildRequiredTaskProperties(this.config.dataSourceId);
+    const missing = Object.keys(required).filter((name) => !existing[name]);
+    return { ok: missing.length === 0, missing };
+  }
+
   async getTask(taskId: string): Promise<RawNotionTask> {
     const [page, bodyMarkdown] = await Promise.all([this.request<unknown>(`/pages/${taskId}`), this.getPageBodyMarkdown(taskId)]);
     return { ...mapNotionPage(page), bodyMarkdown };
@@ -92,7 +100,14 @@ export class NotionHttpTaskSource implements NotionTaskSource {
   }
 
   async linkTasks(_input: LinkTasksInput): Promise<void> {
-    throw new Error("Task linking is reserved for the split/merge/dependency milestone.");
+    await this.request(`/pages/${_input.parentTaskId}`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        properties: {
+          "Agent Child Tasks": { relation: _input.childTaskIds.map((id) => ({ id })) },
+        },
+      }),
+    });
   }
 
   private async request<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -110,8 +125,31 @@ export class NotionHttpTaskSource implements NotionTaskSource {
   }
 
   private async getPageBodyMarkdown(pageId: string): Promise<string> {
-    const data = await this.request<{ results: Array<Record<string, unknown>> }>(`/blocks/${pageId}/children?page_size=100`);
-    return data.results.map(blockToMarkdown).filter(Boolean).join("\n\n");
+    const blocks = await this.getAllBlockChildren(pageId);
+    return blocks.map((block) => block.markdown).filter(Boolean).join("\n\n");
+  }
+
+  private async getAllBlockChildren(blockId: string, depth = 0): Promise<Array<{ markdown: string }>> {
+    const collected: Array<{ markdown: string }> = [];
+    let cursor: string | undefined;
+    do {
+      const query = new URLSearchParams({ page_size: "100" });
+      if (cursor) query.set("start_cursor", cursor);
+      const data = await this.request<{ results: Array<Record<string, unknown>>; has_more?: boolean; next_cursor?: string }>(`/blocks/${blockId}/children?${query.toString()}`);
+      for (const block of data.results) {
+        const markdown = blockToMarkdown(block);
+        const hasChildren = Boolean((block as { has_children?: boolean }).has_children);
+        if (hasChildren && depth < 4) {
+          const children = await this.getAllBlockChildren(String(block.id), depth + 1);
+          const childMarkdown = children.map((child) => indent(child.markdown)).join("\n");
+          collected.push({ markdown: [markdown, childMarkdown].filter(Boolean).join("\n") });
+        } else {
+          collected.push({ markdown });
+        }
+      }
+      cursor = data.has_more ? data.next_cursor : undefined;
+    } while (cursor);
+    return collected;
   }
 }
 
@@ -173,16 +211,23 @@ function markdownToParagraphBlocks(markdown: string): unknown[] {
 
 function blockToMarkdown(block: Record<string, unknown>): string {
   const type = String(block.type ?? "");
-  const payload = block[type] as { rich_text?: Array<{ plain_text?: string }> } | undefined;
+  const payload = block[type] as { rich_text?: Array<{ plain_text?: string }>; checked?: boolean; language?: string; url?: string } | undefined;
   const text = payload?.rich_text?.map((item) => item.plain_text ?? "").join("") ?? "";
+  if (type === "child_page") return `<page title="${String((block[type] as { title?: string } | undefined)?.title ?? "")}"/>`;
+  if (type === "bookmark" || type === "link_preview") return payload?.url ?? "";
   if (!text.trim()) return "";
   if (type === "heading_1") return `# ${text}`;
   if (type === "heading_2") return `## ${text}`;
   if (type === "heading_3") return `### ${text}`;
   if (type === "bulleted_list_item") return `- ${text}`;
   if (type === "numbered_list_item") return `1. ${text}`;
-  if (type === "to_do") return `- [ ] ${text}`;
+  if (type === "to_do") return `- [${payload?.checked ? "x" : " "}] ${text}`;
+  if (type === "code") return `\`\`\`${payload?.language ?? ""}\n${text}\n\`\`\``;
   return text;
+}
+
+function indent(markdown: string): string {
+  return markdown.split(/\r?\n/).map((line) => `  ${line}`).join("\n");
 }
 
 function writeRichText(props: Record<string, unknown>, name: string, value?: string): void {

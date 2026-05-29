@@ -1,6 +1,7 @@
 import type { QualificationModelAdapter } from "./QualificationEngine.js";
 import type { AgentBackend, QualificationInput, QualificationResult } from "../tasks/taskTypes.js";
 import { buildQualificationPrompt } from "./prompts/qualifyTask.js";
+import type { DependencyInput, DependencyPlan, MergeInput, MergePlan, SplitInput, SplitPlan } from "./plannerTypes.js";
 
 export type LocalLLMConfig = {
   endpoint: string;
@@ -23,6 +24,21 @@ export class LocalLLMQualificationAdapter implements QualificationModelAdapter {
     return parseQualificationResponse(response, input.task.id);
   }
 
+  async proposeSplit(input: SplitInput): Promise<SplitPlan> {
+    const response = await this.callModel(`Return JSON only for a SplitPlan. Task:\n${JSON.stringify(input, null, 2)}`);
+    return JSON.parse(extractJson(response)) as SplitPlan;
+  }
+
+  async proposeMerge(input: MergeInput): Promise<MergePlan> {
+    const response = await this.callModel(`Return JSON only for a MergePlan. Input:\n${JSON.stringify(input, null, 2)}`);
+    return JSON.parse(extractJson(response)) as MergePlan;
+  }
+
+  async proposeDependencies(input: DependencyInput): Promise<DependencyPlan> {
+    const response = await this.callModel(`Return JSON only for a DependencyPlan. Input:\n${JSON.stringify(input, null, 2)}`);
+    return JSON.parse(extractJson(response)) as DependencyPlan;
+  }
+
   private async callModel(prompt: string): Promise<string> {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), this.config.timeoutMs);
@@ -30,12 +46,7 @@ export class LocalLLMQualificationAdapter implements QualificationModelAdapter {
       const res = await fetch(this.config.endpoint, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          model: this.config.model,
-          prompt,
-          stream: false,
-          messages: [{ role: "user", content: prompt }],
-        }),
+        body: JSON.stringify(this.buildRequestBody(prompt)),
         signal: controller.signal,
       });
       if (!res.ok) throw new Error(`Local LLM request failed: ${res.status} ${res.statusText}`);
@@ -44,6 +55,32 @@ export class LocalLLMQualificationAdapter implements QualificationModelAdapter {
     } finally {
       clearTimeout(timeout);
     }
+  }
+
+  private buildRequestBody(prompt: string): Record<string, unknown> {
+    if (this.config.endpoint.includes("/v1/chat/completions") || this.config.endpoint.includes("/chat/completions")) {
+      return {
+        model: this.config.model,
+        messages: [{ role: "user", content: prompt }],
+        temperature: 0.1,
+        stream: false,
+      };
+    }
+
+    if (this.config.endpoint.includes("/v1/completions")) {
+      return {
+        model: this.config.model,
+        prompt,
+        temperature: 0.1,
+        stream: false,
+      };
+    }
+
+    return {
+      model: this.config.model,
+      prompt,
+      stream: false,
+    };
   }
 }
 
