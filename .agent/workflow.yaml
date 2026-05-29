@@ -1,0 +1,38 @@
+project_id: symphony
+default_base_branch: main
+
+protected_branches:
+  - main
+  - master
+  - production
+
+notion:
+  data_source_id: "33ba1fe6-1552-8001-afd1-000b096899fd"
+
+agents:
+  default_backend: Local Agent
+  allow_codex: true
+  allow_local_agent: true
+  max_parallel_runs: 2
+
+qualification:
+  model: local
+  require_requalification_after_human_edit: true
+  write_context_to_notion: true
+
+execution:
+  require_agent_approved_checkbox: true
+  create_pr: true
+  allow_direct_push_to_main: false
+  allow_agent_merge: false
+
+validation:
+  commands:
+    - npm run typecheck
+
+safety:
+  block_deploy_commands: true
+  block_production_env: true
+  require_manual_for_migrations: true
+  require_manual_for_auth: true
+  require_manual_for_billing: true
